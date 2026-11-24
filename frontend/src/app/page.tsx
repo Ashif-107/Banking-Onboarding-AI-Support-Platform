@@ -1,8 +1,10 @@
 // src/app/page.tsx — Landing Page
 import Link from "next/link";
-import { SignedIn, SignedOut } from "@clerk/nextjs";
+import { auth } from "@clerk/nextjs/server";
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const { userId } = await auth();
+
   return (
     <main className="min-h-screen bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white">
       {/* Nav */}
@@ -14,28 +16,29 @@ export default function LandingPage() {
           <span className="font-bold text-xl tracking-tight">IncedoBank</span>
         </div>
         <div className="flex items-center gap-4">
-          <SignedOut>
-            <Link
-              href="/sign-in"
-              className="text-blue-200 hover:text-white transition-colors text-sm"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/sign-up"
-              className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
-            >
-              Open Account
-            </Link>
-          </SignedOut>
-          <SignedIn>
+          {!userId ? (
+            <>
+              <Link
+                href="/sign-in"
+                className="text-blue-200 hover:text-white transition-colors text-sm"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/sign-up"
+                className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
+              >
+                Open Account
+              </Link>
+            </>
+          ) : (
             <Link
               href="/dashboard"
               className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
             >
               Go to Dashboard →
             </Link>
-          </SignedIn>
+          )}
         </div>
       </nav>
 

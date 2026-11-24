@@ -18,8 +18,8 @@ apiClient.interceptors.request.use(async (config) => {
   try {
     // Dynamic import to avoid SSR issues
     const { auth } = await import("@clerk/nextjs/server");
-    const { getToken } = auth();
-    const token = await getToken();
+    const session = await auth();
+    const token = await session.getToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
