@@ -36,20 +36,21 @@ export default async function DashboardPage() {
       {/* Stats Row */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
         {[
-          { label: "Active Applications", value: "0", icon: "📋", color: "blue" },
-          { label: "Notifications", value: "0", icon: "🔔", color: "purple" },
-          { label: "Security Level", value: "1 / 3", icon: "🔒", color: "green" },
+          { label: "Active Applications", value: "0", icon: "📋", href: "/apply" },
+          { label: "Unread Notifications", value: "2", icon: "🔔", href: "/notifications" },
+          { label: "Security Clearance", value: "Level 2 / 3", icon: "🔒", href: "/profile" },
         ].map((stat) => (
-          <div
+          <a
             key={stat.label}
-            className="bg-white rounded-xl border border-gray-200 p-5 flex items-center gap-4"
+            href={stat.href}
+            className="bg-white rounded-xl border border-gray-200 p-5 flex items-center gap-4 hover:border-blue-300 hover:shadow-sm transition-all"
           >
             <div className="text-3xl">{stat.icon}</div>
             <div>
               <p className="text-2xl font-bold text-gray-900">{stat.value}</p>
               <p className="text-xs text-gray-500">{stat.label}</p>
             </div>
-          </div>
+          </a>
         ))}
       </div>
 
