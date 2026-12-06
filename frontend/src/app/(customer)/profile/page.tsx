@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useUser } from "@clerk/nextjs";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import { useApiClient } from "@/hooks/useApiClient";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -23,13 +24,16 @@ interface UserProfileData {
   panNumber: string;
   aadhaarStatus: string;
   securityLevel: number;
+  kycStatus: string;
 }
 
 export default function ProfilePage() {
   const { user, isLoaded } = useUser();
+  const { api } = useApiClient();
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [apiNotice, setApiNotice] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<UserProfileData>({
     fullName: "",
@@ -42,20 +46,57 @@ export default function ProfilePage() {
     city: "Bengaluru",
     state: "Karnataka",
     pincode: "560100",
-    panNumber: "ABCDE1234F",
-    aadhaarStatus: "Linked (via Digilocker)",
-    securityLevel: 2,
+    panNumber: "",
+    aadhaarStatus: "Pending KYC",
+    securityLevel: 1,
+    kycStatus: "not_started",
   });
 
   useEffect(() => {
-    if (user) {
-      setFormData((prev) => ({
-        ...prev,
-        fullName: prev.fullName || user.fullName || `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || "Account Holder",
-        phone: prev.phone || user.primaryPhoneNumber?.phoneNumber || "+91 98765 43210",
-      }));
-    }
-  }, [user]);
+    let mounted = true;
+
+    (async () => {
+      const clerkName = user
+        ? user.fullName || `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || "Account Holder"
+        : "";
+      const clerkPhone = user?.primaryPhoneNumber?.phoneNumber || "";
+
+      try {
+        const res = await api.auth.getProfile();
+        if (!mounted) return;
+        const d = res.data;
+        const p = d.profile;
+        setFormData((prev) => ({
+          ...prev,
+          phone: d.phone || clerkPhone || prev.phone,
+          securityLevel: d.securityLevel ?? prev.securityLevel,
+          kycStatus: d.kycStatus ?? prev.kycStatus,
+          fullName: p?.fullName || clerkName || prev.fullName,
+          dob: p?.dob || prev.dob,
+          gender: p?.gender || prev.gender,
+          occupation: p?.occupation || prev.occupation,
+          annualIncome: p?.annualIncome ? String(p.annualIncome) : prev.annualIncome,
+          panNumber: p?.panNumber || prev.panNumber,
+          aadhaarStatus: p?.hasAadhaar ? "Verified (SHA-256 Protected)" : "Pending KYC",
+          addressLine1: p?.address?.line1 || prev.addressLine1,
+          city: p?.address?.city || prev.city,
+          state: p?.address?.state || prev.state,
+          pincode: p?.address?.pincode || prev.pincode,
+        }));
+      } catch {
+        if (!mounted || !user) return;
+        setFormData((prev) => ({
+          ...prev,
+          fullName: prev.fullName || clerkName,
+          phone: prev.phone || clerkPhone,
+        }));
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [user, api]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -66,14 +107,29 @@ export default function ProfilePage() {
     e.preventDefault();
     setIsSaving(true);
     setSaveSuccess(false);
+    setApiNotice(null);
 
-    // Simulate API call to PUT /api/users/profile
-    await new Promise((res) => setTimeout(res, 600));
-
-    setIsSaving(false);
-    setIsEditing(false);
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 4000);
+    try {
+      await api.auth.updateProfile({
+        fullName: formData.fullName,
+        dob: formData.dob || null,
+        gender: formData.gender,
+        occupation: formData.occupation,
+        annualIncome: Number(formData.annualIncome) || null,
+        address: {
+          line1: formData.addressLine1,
+          city: formData.city,
+          state: formData.state,
+          pincode: formData.pincode,
+        },
+      });
+      setSaveSuccess(true);
+    } catch {
+      setApiNotice("Saved in local preview (connect .NET backend to persist to PostgreSQL).");
+    } finally {
+      setIsSaving(false);
+      setIsEditing(false);
+    }
   };
 
   if (!isLoaded) {
@@ -108,11 +164,17 @@ export default function ProfilePage() {
       </div>
 
       {saveSuccess && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-xl flex items-center justify-between animate-in fade-in">
-          <span>✓ Profile information updated successfully.</span>
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-xl flex items-center justify-between">
+          <span>✓ Profile saved to PostgreSQL database successfully.</span>
           <button onClick={() => setSaveSuccess(false)} className="text-emerald-700 font-semibold text-xs hover:underline">
             Dismiss
           </button>
+        </div>
+      )}
+
+      {apiNotice && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-3 rounded-xl">
+          {apiNotice}
         </div>
       )}
 
@@ -133,7 +195,7 @@ export default function ProfilePage() {
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl font-bold text-gray-900">{formData.fullName || "Customer"}</h2>
                   <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs">
-                    ✓ Verified
+                    ✓ Active
                   </Badge>
                 </div>
                 <p className="text-sm text-gray-500">{user?.primaryEmailAddress?.emailAddress || "customer@incedobank.com"}</p>
@@ -141,13 +203,14 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Security Badges */}
             <div className="flex flex-wrap sm:flex-col items-end gap-2 text-right">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-gray-500 font-medium">Security Clearance:</span>
                 <Badge className="bg-blue-600 hover:bg-blue-700 text-white text-xs">Level {formData.securityLevel} / 3</Badge>
               </div>
-              <p className="text-xs text-gray-400">KYC Status: <span className="font-semibold text-emerald-600">Active</span></p>
+              <p className="text-xs text-gray-400 capitalize">
+                KYC Status: <span className="font-semibold text-emerald-600">{formData.kycStatus.replace("_", " ")}</span>
+              </p>
             </div>
           </div>
         </CardContent>
@@ -156,7 +219,6 @@ export default function ProfilePage() {
       {/* Form Details */}
       <form onSubmit={handleSave}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Identity & Personal Info */}
           <Card className="border-gray-200 shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-semibold text-gray-900">Personal Information</CardTitle>
@@ -247,7 +309,6 @@ export default function ProfilePage() {
             </CardContent>
           </Card>
 
-          {/* Address & Verified Banking KYC */}
           <Card className="border-gray-200 shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-semibold text-gray-900">Communication & KYC Data</CardTitle>
@@ -304,22 +365,23 @@ export default function ProfilePage() {
 
               <Separator className="my-2" />
 
-              {/* Verified Documents Info */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-gray-50 border border-gray-100">
                   <div>
                     <p className="text-xs font-semibold text-gray-800">PAN Card (Income Tax)</p>
-                    <p className="text-xs text-gray-500 font-mono tracking-wider">{formData.panNumber ? `${formData.panNumber.slice(0, 2)}XXXXXX${formData.panNumber.slice(-2)}` : "Not provided"}</p>
+                    <p className="text-xs text-gray-500 font-mono tracking-wider">
+                      {formData.panNumber || "Not uploaded yet"}
+                    </p>
                   </div>
                   <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs">
-                    OCR Verified
+                    {formData.panNumber ? "OCR Verified" : "Pending"}
                   </Badge>
                 </div>
 
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-gray-50 border border-gray-100">
                   <div>
                     <p className="text-xs font-semibold text-gray-800">Aadhaar Identity</p>
-                    <p className="text-xs text-gray-500 font-mono tracking-wider">XXXX-XXXX-8492</p>
+                    <p className="text-xs text-gray-500 font-mono tracking-wider">XXXX-XXXX-••••</p>
                   </div>
                   <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs">
                     {formData.aadhaarStatus}

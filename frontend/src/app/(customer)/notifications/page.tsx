@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { useState, useEffect, useCallback } from "react";
+import { useApiClient } from "@/hooks/useApiClient";
+import { useSignalR } from "@/lib/websocket/useSignalR";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,70 +18,104 @@ interface NotificationItem {
   actionUrl?: string;
 }
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+const FALLBACK_NOTIFICATIONS: NotificationItem[] = [
   {
     id: "notif-1",
     type: "kyc",
-    title: "KYC Documents Received",
-    body: "Your Aadhaar and PAN documents have been processed by our AI OCR scanner and are queued for final verification.",
-    timestamp: "10 minutes ago",
+    title: "Complete Your KYC Verification",
+    body: "Upload your Aadhaar, PAN, and live selfie on the KYC page to unlock instant product applications.",
+    timestamp: "Just now",
     isRead: false,
     actionUrl: "/kyc",
   },
   {
     id: "notif-2",
-    type: "security",
-    title: "New Device Login Detected",
-    body: "Your IncedoBank profile was accessed from Chrome on Windows. If this wasn't you, review your account security.",
-    timestamp: "2 hours ago",
-    isRead: false,
-  },
-  {
-    id: "notif-3",
-    type: "application",
-    title: "Savings Account Welcome Kit",
-    body: "Congratulations! Your digital savings account setup is complete. You have unlocked virtual debit card access.",
-    timestamp: "1 day ago",
-    isRead: true,
-    actionUrl: "/dashboard",
-  },
-  {
-    id: "notif-4",
     type: "offer",
-    title: "Pre-Approved Credit Card Offer",
-    body: "Based on your verified financial profile, you are eligible for an Incedo Platinum Credit Card with ₹1.5L limit.",
-    timestamp: "2 days ago",
-    isRead: true,
+    title: "Pre-Screener Ready for 6 Banking Products",
+    body: "Check your eligibility score in seconds with zero credit bureau impact.",
+    timestamp: "Today",
+    isRead: false,
     actionUrl: "/apply",
-  },
-  {
-    id: "notif-5",
-    type: "security",
-    title: "Security Level 2 Activated",
-    body: "Your profile has reached Security Clearance Level 2 following initial identity verification.",
-    timestamp: "3 days ago",
-    isRead: true,
   },
 ];
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const { api, getToken } = useApiClient();
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [filter, setFilter] = useState<string>("all");
+  const [loading, setLoading] = useState(true);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await api.notifications.getAll();
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        setNotifications(
+          res.data.map((n: { id: string; type: string; title: string; body: string; isRead: boolean; createdAt: string }) => ({
+            id: n.id,
+            type: (n.type as NotificationItem["type"]) || "application",
+            title: n.title,
+            body: n.body,
+            isRead: n.isRead,
+            timestamp: new Date(n.createdAt).toLocaleString(),
+            actionUrl: n.type === "kyc" ? "/kyc" : "/dashboard",
+          }))
+        );
+      } else {
+        setNotifications(FALLBACK_NOTIFICATIONS);
+      }
+    } catch {
+      setNotifications(FALLBACK_NOTIFICATIONS);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadNotifications();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadNotifications]);
+
+  useSignalR(getToken, {
+    onNotification: () => {
+      loadNotifications();
+    },
+  });
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  const markAsRead = (id: string) => {
+  const markAsRead = async (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
+    if (!id.startsWith("notif-")) {
+      try {
+        await api.notifications.markRead(id);
+      } catch {
+        // ignore offline
+      }
+    }
   };
 
-  const markAllAsRead = () => {
+  const markAllAsRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    try {
+      await api.notifications.markAllRead();
+    } catch {
+      // ignore offline
+    }
   };
 
-  const deleteNotification = (id: string) => {
+  const deleteNotification = async (id: string) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (!id.startsWith("notif-")) {
+      try {
+        await api.notifications.delete(id);
+      } catch {
+        // ignore offline
+      }
+    }
   };
 
   const filteredNotifications = notifications.filter((item) => {
@@ -114,12 +150,13 @@ export default function NotificationsPage() {
         return <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-200">Security</Badge>;
       case "offer":
         return <Badge variant="outline" className="text-emerald-700 bg-emerald-50 border-emerald-200">Product Offer</Badge>;
+      default:
+        return <Badge variant="outline">Update</Badge>;
     }
   };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
@@ -147,7 +184,6 @@ export default function NotificationsPage() {
         )}
       </div>
 
-      {/* Tabs Filter */}
       <div className="flex items-center justify-between border-b border-gray-200 pb-2">
         <Tabs value={filter} onValueChange={setFilter} className="w-full">
           <TabsList className="bg-gray-100 p-1">
@@ -167,9 +203,12 @@ export default function NotificationsPage() {
         </Tabs>
       </div>
 
-      {/* Notifications List */}
       <div className="space-y-3">
-        {filteredNotifications.length === 0 ? (
+        {loading ? (
+          <Card className="border-gray-200 shadow-sm p-12 text-center text-sm text-gray-400">
+            Loading notifications...
+          </Card>
+        ) : filteredNotifications.length === 0 ? (
           <Card className="border-gray-200 shadow-sm p-12 text-center">
             <div className="text-4xl mb-3">🔔</div>
             <h3 className="text-base font-semibold text-gray-900">No notifications found</h3>
@@ -189,12 +228,10 @@ export default function NotificationsPage() {
               }`}
             >
               <CardContent className="p-4 sm:p-5 flex items-start gap-4">
-                {/* Icon */}
                 <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-xl shrink-0">
                   {getTypeIcon(notif.type)}
                 </div>
 
-                {/* Content */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -215,7 +252,6 @@ export default function NotificationsPage() {
                     {notif.body}
                   </p>
 
-                  {/* Actions */}
                   <div className="flex items-center justify-between mt-3 pt-2 border-t border-gray-100">
                     <div>
                       {notif.actionUrl && (

@@ -3,10 +3,11 @@
 
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as signalR from "@microsoft/signalr";
+import { API_URL } from "@/lib/api/client";
 
-const HUB_URL = process.env.NEXT_PUBLIC_API_WS_URL ?? "ws://localhost:5000/hubs/notifications";
+const HUB_URL = `${API_URL}/hubs/notifications`;
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
@@ -16,56 +17,66 @@ interface UseSignalROptions {
   onTicketUpdate?: (data: { ticketId: string; status: string }) => void;
 }
 
-export function useSignalR(token: string | null, options: UseSignalROptions = {}) {
+export function useSignalR(
+  getToken: (() => Promise<string | null>) | null,
+  options: UseSignalROptions = {}
+) {
   const connectionRef = useRef<signalR.HubConnection | null>(null);
+  const optionsRef = useRef(options);
   const [state, setState] = useState<ConnectionState>("disconnected");
 
-  const connect = useCallback(async () => {
-    if (!token || connectionRef.current) return;
+  useEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
 
-    setState("connecting");
+  useEffect(() => {
+    if (!getToken) return;
+    let active = true;
 
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(HUB_URL, {
-        accessTokenFactory: () => token,
+        accessTokenFactory: async () => (await getToken()) ?? "",
         transport: signalR.HttpTransportType.WebSockets,
       })
       .withAutomaticReconnect([0, 2000, 10000, 30000])
       .configureLogging(signalR.LogLevel.Warning)
       .build();
 
-    // Event listeners
-    connection.on("ApplicationStatusChanged", options.onApplicationUpdate ?? (() => {}));
-    connection.on("NewNotification", options.onNotification ?? (() => {}));
-    connection.on("TicketUpdated", options.onTicketUpdate ?? (() => {}));
+    connection.on("ApplicationStatusChanged", (data) => optionsRef.current.onApplicationUpdate?.(data));
+    connection.on("NewNotification", (data) => optionsRef.current.onNotification?.(data));
+    connection.on("TicketUpdated", (data) => optionsRef.current.onTicketUpdate?.(data));
 
-    connection.onreconnecting(() => setState("connecting"));
-    connection.onreconnected(() => setState("connected"));
-    connection.onclose(() => setState("disconnected"));
+    connection.onreconnecting(() => active && setState("connecting"));
+    connection.onreconnected(() => active && setState("connected"));
+    connection.onclose(() => active && setState("disconnected"));
 
-    try {
-      await connection.start();
-      connectionRef.current = connection;
-      setState("connected");
-    } catch {
-      setState("error");
-    }
-  }, [token, options]);
-
-  const disconnect = useCallback(async () => {
-    if (connectionRef.current) {
-      await connectionRef.current.stop();
-      connectionRef.current = null;
-      setState("disconnected");
-    }
-  }, []);
-
-  useEffect(() => {
-    connect();
-    return () => {
-      disconnect();
+    const startAsync = async () => {
+      if (!active) return;
+      setState("connecting");
+      try {
+        await connection.start();
+        if (!active) {
+          await connection.stop();
+          return;
+        }
+        connectionRef.current = connection;
+        setState("connected");
+      } catch {
+        if (active) setState("error");
+      }
     };
-  }, [connect, disconnect]);
 
-  return { state, disconnect };
+    const timer = setTimeout(() => {
+      void startAsync();
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      connectionRef.current = null;
+      void connection.stop();
+    };
+  }, [getToken]);
+
+  return { state };
 }

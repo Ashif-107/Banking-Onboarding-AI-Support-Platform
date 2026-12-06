@@ -15,7 +15,7 @@ namespace IncedoBank.API.Controllers;
 [Authorize]
 public class NotificationsController(AppDbContext db) : ControllerBase
 {
-    private string ClerkUserId => User.FindFirstValue("sub") ?? "";
+    private string ClerkUserId => User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
     // GET /api/notifications
     [HttpGet]
@@ -57,6 +57,18 @@ public class NotificationsController(AppDbContext db) : ControllerBase
             .Where(n => n.CustomerId == customer.Id && !n.IsRead)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true), ct);
 
+        return Ok(new { success = true });
+    }
+
+    // DELETE /api/notifications/{id}
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct = default)
+    {
+        var notif = await db.Notifications.FindAsync([id], ct);
+        if (notif is null) return NotFound();
+
+        db.Notifications.Remove(notif);
+        await db.SaveChangesAsync(ct);
         return Ok(new { success = true });
     }
 }

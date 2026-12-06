@@ -1,9 +1,11 @@
 // Controllers/ApplicationsController.cs
-// Application lifecycle: Create, Track, Submit, Review
+// Application lifecycle: Create, Track, Submit, Decision Simulation, and QuestPDF Certificate Download
 
 using IncedoBank.API.Domain;
 using IncedoBank.API.Hubs;
 using IncedoBank.API.Infrastructure.Persistence;
+using IncedoBank.API.Services.Documents;
+using IncedoBank.API.Services.Email;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,9 +19,11 @@ namespace IncedoBank.API.Controllers;
 public class ApplicationsController(
     AppDbContext db,
     INotificationPusher pusher,
+    ICertificateService certificates,
+    IEmailService emailService,
     ILogger<ApplicationsController> logger) : ControllerBase
 {
-    private string ClerkUserId => User.FindFirstValue("sub") ?? "";
+    private string ClerkUserId => User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
     // GET /api/applications — List customer's applications
     [HttpGet]
@@ -42,12 +46,18 @@ public class ApplicationsController(
                 a.CurrentStage,
                 a.SlaDeadline,
                 a.AiEligibilityScore,
+                a.AiEligibilityReason,
+                a.RejectionReason,
                 a.SubmittedAt,
+                a.ApprovedAt,
+                a.RejectedAt,
                 a.CreatedAt,
                 WorkflowStages = a.WorkflowStages.OrderBy(s => s.StageOrder).Select(s => new
                 {
                     s.StageName,
+                    s.StageOrder,
                     s.Status,
+                    s.StartedAt,
                     s.CompletedAt
                 })
             })
@@ -66,7 +76,6 @@ public class ApplicationsController(
             .FirstOrDefaultAsync(a => a.Id == id, ct);
 
         if (app is null) return NotFound();
-
         return Ok(app);
     }
 
@@ -85,6 +94,8 @@ public class ApplicationsController(
             CustomerId = customer.Id,
             ProductId = req.ProductId,
             FormData = req.FormData,
+            AiEligibilityScore = req.AiEligibilityScore,
+            AiEligibilityReason = req.AiEligibilityReason,
             Status = "draft",
             CurrentStage = "draft",
             SlaDeadline = DateTime.UtcNow.AddHours(product.SlaHours)
@@ -103,37 +114,166 @@ public class ApplicationsController(
     {
         var application = await db.Applications
             .Include(a => a.Product)
+            .Include(a => a.Customer)
             .FirstOrDefaultAsync(a => a.Id == id, ct);
 
         if (application is null) return NotFound();
         if (application.Status != "draft") return BadRequest("Application already submitted");
 
         application.Status = "submitted";
-        application.CurrentStage = "document_verification";
+        application.CurrentStage = "Document Verification";
         application.SubmittedAt = DateTime.UtcNow;
+        application.UpdatedAt = DateTime.UtcNow;
 
-        // Initialize default banking workflow stages
         var stages = new List<WorkflowStage>
         {
             new() { ApplicationId = id, StageName = "Document Verification", StageOrder = 1, Status = "in_progress", StartedAt = DateTime.UtcNow },
             new() { ApplicationId = id, StageName = "Risk & Credit Check",   StageOrder = 2, Status = "pending" },
-            new() { ApplicationId = id, StageName = "Final Approval",         StageOrder = 3, Status = "pending" }
+            new() { ApplicationId = id, StageName = "Final Approval",        StageOrder = 3, Status = "pending" }
         };
 
         db.WorkflowStages.AddRange(stages);
+
+        var productName = application.Product?.Name ?? "Banking Product";
+        var notification = new Notification
+        {
+            CustomerId = application.CustomerId,
+            Type = "application",
+            Title = $"{productName} Application Submitted",
+            Body = $"Your application for {productName} has entered Document Verification. Estimated SLA: {application.Product?.SlaHours ?? 48} hours."
+        };
+        db.Notifications.Add(notification);
+
+        db.AuditEvents.Add(new AuditEvent
+        {
+            EntityType = "application",
+            EntityId = application.Id,
+            ActorId = ClerkUserId,
+            ActorRole = "customer",
+            Action = "application_submitted",
+            NewValues = new Dictionary<string, object> { ["product"] = productName, ["status"] = "submitted" }
+        });
+
         await db.SaveChangesAsync(ct);
 
-        // Notify customer via SignalR WebSocket in real-time
-        await pusher.PushApplicationStatusAsync(
-            ClerkUserId,
-            application.Id.ToString(),
-            application.Status,
-            application.CurrentStage
-        );
+        await pusher.PushApplicationStatusAsync(ClerkUserId, application.Id.ToString(), application.Status, application.CurrentStage);
+        await pusher.PushNotificationAsync(ClerkUserId, notification.Title, notification.Body, notification.Type);
+
+        if (application.Customer is not null)
+        {
+            await emailService.SendNotificationEmailAsync(
+                application.Customer.Email,
+                $"IncedoBank: {productName} Application Received",
+                $"<h2>Application Submitted</h2><p>{notification.Body}</p>",
+                ct);
+        }
 
         logger.LogInformation("Application {Id} submitted by user {UserId}", id, ClerkUserId);
         return Ok(new { message = "Application submitted successfully", application.Status, application.CurrentStage });
     }
+
+    // POST /api/applications/{id}/decision — Approve or Reject application (completes workflow & notifies in real time)
+    [HttpPost("{id:guid}/decision")]
+    public async Task<IActionResult> Decide(Guid id, [FromBody] ApplicationDecisionRequest req, CancellationToken ct = default)
+    {
+        var application = await db.Applications
+            .Include(a => a.Product)
+            .Include(a => a.Customer)
+            .Include(a => a.WorkflowStages)
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (application is null) return NotFound();
+
+        var approved = req.Approved;
+        var productName = application.Product?.Name ?? "Banking Product";
+
+        foreach (var stage in application.WorkflowStages)
+        {
+            stage.Status = approved ? "completed" : (stage.StageOrder < 3 ? "completed" : "rejected");
+            stage.StartedAt ??= DateTime.UtcNow;
+            stage.CompletedAt = DateTime.UtcNow;
+        }
+
+        application.Status = approved ? "approved" : "rejected";
+        application.CurrentStage = approved ? "Approved" : "Rejected";
+        application.UpdatedAt = DateTime.UtcNow;
+
+        if (approved)
+        {
+            application.ApprovedAt = DateTime.UtcNow;
+            application.RejectionReason = null;
+        }
+        else
+        {
+            application.RejectedAt = DateTime.UtcNow;
+            application.RejectionReason = string.IsNullOrWhiteSpace(req.Reason)
+                ? "Submitted income/KYC criteria did not meet current product policy."
+                : req.Reason;
+        }
+
+        var notification = new Notification
+        {
+            CustomerId = application.CustomerId,
+            Type = "application",
+            Title = approved ? $"{productName} Approved!" : $"{productName} Application Update",
+            Body = approved
+                ? $"Congratulations! Your {productName} application is approved. Download your official certificate from the Dashboard."
+                : $"Your {productName} application was declined: {application.RejectionReason} Download the remediation report for next steps."
+        };
+        db.Notifications.Add(notification);
+
+        db.AuditEvents.Add(new AuditEvent
+        {
+            EntityType = "application",
+            EntityId = application.Id,
+            ActorId = ClerkUserId,
+            ActorRole = "reviewer",
+            Action = approved ? "application_approved" : "application_rejected",
+            NewValues = new Dictionary<string, object> { ["status"] = application.Status }
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        await pusher.PushApplicationStatusAsync(ClerkUserId, application.Id.ToString(), application.Status, application.CurrentStage);
+        await pusher.PushNotificationAsync(ClerkUserId, notification.Title, notification.Body, notification.Type);
+
+        if (application.Customer is not null)
+        {
+            await emailService.SendNotificationEmailAsync(
+                application.Customer.Email,
+                $"IncedoBank: {notification.Title}",
+                $"<h2>{notification.Title}</h2><p>{notification.Body}</p>",
+                ct);
+        }
+
+        return Ok(new { application.Id, application.Status, application.CurrentStage, application.RejectionReason });
+    }
+
+    // GET /api/applications/{id}/certificate — Download QuestPDF Approval Certificate or Rejection Report
+    [HttpGet("{id:guid}/certificate")]
+    public async Task<IActionResult> DownloadCertificate(Guid id, CancellationToken ct = default)
+    {
+        var application = await db.Applications
+            .Include(a => a.Product)
+            .Include(a => a.Customer)
+            .ThenInclude(c => c!.Profile)
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (application is null || application.Customer is null) return NotFound();
+        if (application.Status is not ("approved" or "rejected"))
+            return BadRequest("Certificates and decision reports are available after application review completes.");
+
+        var pdfBytes = certificates.GenerateApplicationReport(application, application.Customer);
+        var fileName = $"IncedoBank_{application.Product?.Code ?? "product"}_{application.Status}.pdf";
+        return File(pdfBytes, "application/pdf", fileName);
+    }
 }
 
-public record CreateApplicationRequest(Guid ProductId, Dictionary<string, object> FormData);
+public record CreateApplicationRequest(
+    Guid ProductId,
+    Dictionary<string, object> FormData,
+    int? AiEligibilityScore = null,
+    string? AiEligibilityReason = null
+);
+
+public record ApplicationDecisionRequest(bool Approved, string? Reason = null);

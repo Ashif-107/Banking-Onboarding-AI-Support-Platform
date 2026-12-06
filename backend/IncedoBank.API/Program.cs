@@ -5,19 +5,16 @@ using Amazon.S3;
 using IncedoBank.API.Hubs;
 using IncedoBank.API.Infrastructure.Persistence;
 using IncedoBank.API.Services.AI;
+using IncedoBank.API.Services.Documents;
+using IncedoBank.API.Services.Email;
 using IncedoBank.API.Services.NBA;
 using IncedoBank.API.Services.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Scalar.AspNetCore;
 using Serilog;
 using StackExchange.Redis;
-using System.Security.Cryptography;
 
-// ===================================================================
-// Bootstrap Serilog early
-// ===================================================================
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
     .CreateBootstrapLogger();
@@ -45,28 +42,31 @@ try
     // ---------------------------------------------------------------
     // Redis (Upstash in production, local Docker in dev)
     // ---------------------------------------------------------------
-    var redisConnection = builder.Configuration.GetConnectionString("Redis")!;
-    builder.Services.AddSingleton<IConnectionMultiplexer>(
-        ConnectionMultiplexer.Connect(redisConnection));
-    builder.Services.AddStackExchangeRedisCache(opt => opt.Configuration = redisConnection);
+    var redisConnection = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
+    var redisOptions = ConfigurationOptions.Parse(redisConnection);
+    redisOptions.AbortOnConnectFail = false;
+
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+        ConnectionMultiplexer.Connect(redisOptions));
+    builder.Services.AddStackExchangeRedisCache(opt => opt.ConfigurationOptions = redisOptions);
 
     // ---------------------------------------------------------------
     // Cloudflare R2 (S3-compatible, zero egress fees)
     // ---------------------------------------------------------------
     var r2Config = builder.Configuration.GetSection("Cloudflare:R2");
     var r2Credentials = new BasicAWSCredentials(
-        r2Config["AccessKeyId"],
-        r2Config["SecretAccessKey"]);
+        r2Config["AccessKeyId"] ?? "placeholder",
+        r2Config["SecretAccessKey"] ?? "placeholder");
     var r2ClientConfig = new AmazonS3Config
     {
-        ServiceURL = $"https://{r2Config["AccountId"]}.r2.cloudflarestorage.com",
+        ServiceURL = $"https://{r2Config["AccountId"] ?? "placeholder"}.r2.cloudflarestorage.com",
         ForcePathStyle = true
     };
     builder.Services.AddSingleton<IAmazonS3>(new AmazonS3Client(r2Credentials, r2ClientConfig));
     builder.Services.AddScoped<IStorageService, R2StorageService>();
 
     // ---------------------------------------------------------------
-    // HTTP Clients (Groq + HuggingFace)
+    // HTTP Clients (Groq, HuggingFace, Resend)
     // ---------------------------------------------------------------
     builder.Services.AddHttpClient("groq", c =>
     {
@@ -78,13 +78,19 @@ try
         c.BaseAddress = new Uri("https://api-inference.huggingface.co/");
         c.Timeout = TimeSpan.FromSeconds(20);
     });
+    builder.Services.AddHttpClient("resend", c =>
+    {
+        c.Timeout = TimeSpan.FromSeconds(15);
+    });
 
     // ---------------------------------------------------------------
-    // AI Services
+    // Domain, Document, Email & AI Services
     // ---------------------------------------------------------------
     builder.Services.AddScoped<IGroqService, GroqService>();
     builder.Services.AddScoped<ISentimentService, SentimentService>();
     builder.Services.AddScoped<INBAService, NBAService>();
+    builder.Services.AddScoped<ICertificateService, CertificateService>();
+    builder.Services.AddScoped<IEmailService, EmailService>();
 
     // ---------------------------------------------------------------
     // SignalR (real-time WebSocket)
@@ -100,6 +106,7 @@ try
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
         {
+            options.MapInboundClaims = false; // preserve "sub" claim directly
             options.Authority = builder.Configuration["Clerk:Authority"];
             options.TokenValidationParameters = new TokenValidationParameters
             {
@@ -108,7 +115,7 @@ try
                 ValidIssuer = builder.Configuration["Clerk:Issuer"],
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
-                // Clerk uses RS256 — public keys fetched from JWKS endpoint
+                NameClaimType = "sub",
                 IssuerSigningKeyResolver = (_, _, _, _) =>
                 {
                     using var http = new HttpClient();
@@ -141,9 +148,10 @@ try
         opt.AddDefaultPolicy(policy =>
         {
             policy
-                .WithOrigins(
-                    "http://localhost:3000",
-                    "https://*.vercel.app")
+                .WithOrigins("http://localhost:3000")
+                .SetIsOriginAllowed(origin =>
+                    origin.StartsWith("http://localhost:") ||
+                    origin.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase))
                 .AllowAnyHeader()
                 .AllowAnyMethod()
                 .AllowCredentials();
@@ -171,13 +179,23 @@ try
 
     if (app.Environment.IsDevelopment())
     {
-        // Auto-migrate database in development
-        using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.EnsureCreatedAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Database initialization check skipped (tables may already exist or DB is offline)");
+        }
     }
 
-    app.UseHttpsRedirection();
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseHttpsRedirection();
+    }
+
     app.UseCors();
     app.UseAuthentication();
     app.UseAuthorization();

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("IncedoBank.API")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0f3d7125b88add255980124a2b0522a1ef70a519")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4de6b242681959d5fa49d5492a405cbc45a44d6c")]
 [assembly: System.Reflection.AssemblyProductAttribute("IncedoBank.API")]
 [assembly: System.Reflection.AssemblyTitleAttribute("IncedoBank.API")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

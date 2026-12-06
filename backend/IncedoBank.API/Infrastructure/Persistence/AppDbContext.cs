@@ -1,5 +1,6 @@
 // Infrastructure/Persistence/AppDbContext.cs
 
+using System.Text;
 using IncedoBank.API.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     {
         base.OnModelCreating(modelBuilder);
 
-        // Enable pgvector
+        // Enable pgvector & uuid-ossp
         modelBuilder.HasPostgresExtension("vector");
         modelBuilder.HasPostgresExtension("uuid-ossp");
 
@@ -62,6 +63,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.ToTable("kyc_documents");
             e.HasKey(x => x.Id);
             e.HasOne(x => x.KycRecord).WithMany(x => x.Documents).HasForeignKey(x => x.KycRecordId);
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId);
         });
 
         // ---- Product ----
@@ -135,5 +137,51 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.OldValues).HasColumnType("jsonb");
             e.Property(x => x.NewValues).HasColumnType("jsonb");
         });
+
+        // Map all EF Core properties, keys, and indexes to PostgreSQL snake_case column names
+        // so queries align cleanly with backend/scripts/init.sql.
+        foreach (var entity in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entity.GetProperties())
+            {
+                property.SetColumnName(ToSnakeCase(property.Name));
+            }
+            foreach (var key in entity.GetKeys())
+            {
+                if (key.GetName() is { } keyName)
+                    key.SetName(ToSnakeCase(keyName));
+            }
+            foreach (var fk in entity.GetForeignKeys())
+            {
+                if (fk.GetConstraintName() is { } fkName)
+                    fk.SetConstraintName(ToSnakeCase(fkName));
+            }
+            foreach (var index in entity.GetIndexes())
+            {
+                if (index.GetDatabaseName() is { } indexName)
+                    index.SetDatabaseName(ToSnakeCase(indexName));
+            }
+        }
+    }
+
+    private static string ToSnakeCase(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return name;
+        var sb = new StringBuilder(name.Length + 8);
+        for (int i = 0; i < name.Length; i++)
+        {
+            var c = name[i];
+            if (char.IsUpper(c))
+            {
+                if (i > 0 && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]))))
+                    sb.Append('_');
+                sb.Append(char.ToLowerInvariant(c));
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.ToString();
     }
 }

@@ -1,9 +1,9 @@
 // src/lib/api/client.ts
-// Axios client with Clerk JWT auth interceptor
+// Axios client helpers for communicating with the .NET 8 backend API
 
-import axios from "axios";
+import axios, { AxiosInstance } from "axios";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 
 export const apiClient = axios.create({
   baseURL: API_URL,
@@ -13,89 +13,99 @@ export const apiClient = axios.create({
   timeout: 30000,
 });
 
-// Inject Clerk JWT token into every request
-apiClient.interceptors.request.use(async (config) => {
-  try {
-    // Dynamic import to avoid SSR issues
-    const { auth } = await import("@clerk/nextjs/server");
-    const session = await auth();
-    const token = await session.getToken();
+/**
+ * Creates an Axios instance that attaches a fresh Clerk JWT token to every request.
+ */
+export function createAuthorizedClient(getToken: () => Promise<string | null>): AxiosInstance {
+  const instance = axios.create({
+    baseURL: API_URL,
+    headers: {
+      "Content-Type": "application/json",
+    },
+    timeout: 30000,
+  });
+
+  instance.interceptors.request.use(async (config) => {
+    const token = await getToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-  } catch {
-    // Client-side: token injected per-call
-  }
-  return config;
-});
+    return config;
+  });
 
-// Global error handler
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      // Redirect to sign-in
-      if (typeof window !== "undefined") {
-        window.location.href = "/sign-in";
-      }
-    }
-    return Promise.reject(error);
-  }
-);
+  return instance;
+}
 
-// ---- API modules ----
-export const authApi = {
-  syncUser: (data: { clerkUserId: string; email: string; phone?: string }) =>
-    apiClient.post("/api/users/sync", data),
-  getProfile: () => apiClient.get("/api/users/profile"),
-  updateProfile: (data: unknown) => apiClient.put("/api/users/profile", data),
-};
+export function buildApiModules(client: AxiosInstance = apiClient) {
+  return {
+    auth: {
+      syncUser: (data: { clerkUserId: string; email: string; phone?: string | null }) =>
+        client.post("/api/users/sync", data),
+      getProfile: () => client.get("/api/users/profile"),
+      updateProfile: (data: unknown) => client.put("/api/users/profile", data),
+    },
+    kyc: {
+      getStatus: () => client.get("/api/kyc/status"),
+      getUploadUrl: (docType: string, fileName: string, mimeType: string) =>
+        client.post("/api/kyc/upload-url", { docType, fileName, mimeType }),
+      confirmUpload: (data: {
+        docType: string;
+        r2ObjectKey: string;
+        ocrText?: string;
+        ocrConfidence?: number;
+        faceDetected?: boolean;
+        extractedFields?: Record<string, string>;
+      }) => client.post("/api/kyc/documents", data),
+      submit: () => client.post("/api/kyc/submit"),
+    },
+    products: {
+      getAll: () => client.get("/api/products"),
+      getById: (id: string) => client.get(`/api/products/${id}`),
+      getByCode: (code: string) => client.get(`/api/products/by-code/${code}`),
+      screenEligibility: (idOrCode: string, profileData: unknown) =>
+        client.post(`/api/products/${idOrCode}/screen`, { profileData }),
+    },
+    applications: {
+      create: (data: {
+        productId: string;
+        formData: unknown;
+        aiEligibilityScore?: number;
+        aiEligibilityReason?: string;
+      }) => client.post("/api/applications", data),
+      getAll: () => client.get("/api/applications"),
+      getById: (id: string) => client.get(`/api/applications/${id}`),
+      submit: (id: string) => client.post(`/api/applications/${id}/submit`),
+      decide: (id: string, approved: boolean, reason?: string) =>
+        client.post(`/api/applications/${id}/decision`, { approved, reason }),
+      downloadCertificate: (id: string) =>
+        client.get(`/api/applications/${id}/certificate`, { responseType: "blob" }),
+    },
+    notifications: {
+      getAll: () => client.get("/api/notifications"),
+      markRead: (id: string) => client.patch(`/api/notifications/${id}/read`),
+      markAllRead: () => client.patch("/api/notifications/read-all"),
+      delete: (id: string) => client.delete(`/api/notifications/${id}`),
+    },
+    tickets: {
+      create: (data: { subject: string; rawText: string; channel: string }) =>
+        client.post("/api/tickets", data),
+      getAll: (params?: { status?: string; page?: number }) =>
+        client.get("/api/tickets", { params }),
+      getById: (id: string) => client.get(`/api/tickets/${id}`),
+      summarize: (id: string) => client.post(`/api/tickets/${id}/summarize`),
+      getSuggestedResponses: (id: string) =>
+        client.get(`/api/tickets/${id}/responses/suggest`),
+      sendResponse: (id: string, data: { finalResponse: string; tone: string; aiDraft?: string }) =>
+        client.post(`/api/tickets/${id}/responses`, data),
+      getNBA: (id: string) => client.get(`/api/tickets/${id}/nba`),
+    },
+  };
+}
 
-export const kycApi = {
-  getStatus: () => apiClient.get("/api/kyc/status"),
-  getUploadUrl: (docType: string, fileName: string, mimeType: string) =>
-    apiClient.post("/api/kyc/upload-url", { docType, fileName, mimeType }),
-  confirmUpload: (data: {
-    docType: string;
-    r2ObjectKey: string;
-    ocrText?: string;
-    faceDetected?: boolean;
-  }) => apiClient.post("/api/kyc/documents", data),
-};
-
-export const productsApi = {
-  getAll: () => apiClient.get("/api/products"),
-  getById: (id: string) => apiClient.get(`/api/products/${id}`),
-  screenEligibility: (productId: string, profileData: unknown) =>
-    apiClient.post(`/api/products/${productId}/screen`, { profileData }),
-};
-
-export const applicationsApi = {
-  create: (data: { productId: string; formData: unknown }) =>
-    apiClient.post("/api/applications", data),
-  getAll: () => apiClient.get("/api/applications"),
-  getById: (id: string) => apiClient.get(`/api/applications/${id}`),
-  submit: (id: string) => apiClient.post(`/api/applications/${id}/submit`),
-};
-
-export const notificationsApi = {
-  getAll: () => apiClient.get("/api/notifications"),
-  markRead: (id: string) => apiClient.patch(`/api/notifications/${id}/read`),
-  markAllRead: () => apiClient.patch("/api/notifications/read-all"),
-};
-
-export const ticketsApi = {
-  create: (data: { subject: string; rawText: string; channel: string }) =>
-    apiClient.post("/api/tickets", data),
-  getAll: (params?: { status?: string; page?: number }) =>
-    apiClient.get("/api/tickets", { params }),
-  getById: (id: string) => apiClient.get(`/api/tickets/${id}`),
-  summarize: (id: string) => apiClient.post(`/api/tickets/${id}/summarize`),
-  getSuggestedResponses: (id: string) =>
-    apiClient.get(`/api/tickets/${id}/responses/suggest`),
-  sendResponse: (id: string, data: { finalResponse: string; tone: string; aiDraft?: string }) =>
-    apiClient.post(`/api/tickets/${id}/responses`, data),
-  getNBA: (id: string) => apiClient.get(`/api/tickets/${id}/nba`),
-  logNBAAction: (id: string, data: { actionType: string; actionData?: unknown }) =>
-    apiClient.post(`/api/tickets/${id}/nba/log`, data),
-};
+const defaultModules = buildApiModules(apiClient);
+export const authApi = defaultModules.auth;
+export const kycApi = defaultModules.kyc;
+export const productsApi = defaultModules.products;
+export const applicationsApi = defaultModules.applications;
+export const notificationsApi = defaultModules.notifications;
+export const ticketsApi = defaultModules.tickets;

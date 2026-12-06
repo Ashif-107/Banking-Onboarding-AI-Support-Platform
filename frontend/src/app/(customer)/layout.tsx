@@ -2,7 +2,7 @@
 // Shared layout for all authenticated customer pages
 
 import { UserButton } from "@clerk/nextjs";
-import { auth } from "@clerk/nextjs/server";
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
@@ -19,8 +19,30 @@ export default async function CustomerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { userId } = await auth();
-  if (!userId) redirect("/sign-in");
+  const session = await auth();
+  if (!session.userId) redirect("/sign-in");
+
+  // Automatically sync authenticated Clerk user to PostgreSQL via .NET backend
+  try {
+    const [user, token] = await Promise.all([currentUser(), session.getToken()]);
+    if (user && token) {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      await fetch(`${apiUrl}/api/users/sync`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          clerkUserId: user.id,
+          email: user.emailAddresses[0]?.emailAddress || "",
+          phone: user.phoneNumbers[0]?.phoneNumber || null,
+        }),
+      });
+    }
+  } catch {
+    // Ignore if backend is offline during standalone frontend preview
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
