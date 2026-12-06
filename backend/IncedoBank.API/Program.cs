@@ -10,8 +10,10 @@ using IncedoBank.API.Services.Email;
 using IncedoBank.API.Services.NBA;
 using IncedoBank.API.Services.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Serilog;
 using StackExchange.Redis;
 
@@ -33,11 +35,16 @@ try
     // ---------------------------------------------------------------
     // PostgreSQL (Neon in production, local Docker in dev)
     // ---------------------------------------------------------------
+    var pgConnection = builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? throw new InvalidOperationException("DefaultConnection is not configured.");
+    var dataSourceBuilder = new NpgsqlDataSourceBuilder(pgConnection);
+    dataSourceBuilder.EnableDynamicJson();
+    dataSourceBuilder.UseVector();
+    var dataSource = dataSourceBuilder.Build();
+
+    builder.Services.AddSingleton(dataSource);
     builder.Services.AddDbContext<AppDbContext>(opt =>
-        opt.UseNpgsql(
-            builder.Configuration.GetConnectionString("DefaultConnection"),
-            npgsql => npgsql.UseVector()   // pgvector for RAG
-        ));
+        opt.UseNpgsql(dataSource, npgsql => npgsql.UseVector()));
 
     // ---------------------------------------------------------------
     // Redis (Upstash in production, local Docker in dev)
@@ -96,6 +103,7 @@ try
     // SignalR (real-time WebSocket)
     // ---------------------------------------------------------------
     builder.Services.AddSignalR();
+    builder.Services.AddSingleton<IUserIdProvider, SubUserIdProvider>();
     builder.Services.AddScoped<INotificationPusher, NotificationPusher>();
 
     // ---------------------------------------------------------------

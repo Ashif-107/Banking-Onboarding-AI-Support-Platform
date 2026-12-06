@@ -178,58 +178,95 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
         var profileJson = JsonDocument.Parse(JsonSerializer.Serialize(profileData)).RootElement;
         var rulesJson = JsonDocument.Parse(JsonSerializer.Serialize(eligibilityRules)).RootElement;
 
-        int score = 78;
-        var reasons = new List<string> { $"Evaluated profile criteria for {productName}." };
+        // Check both top-level profile and nested submittedForm
+        var formJson = profileJson.TryGetProperty("submittedForm", out var sf) && sf.ValueKind == JsonValueKind.Object
+            ? sf
+            : profileJson;
+
+        int score = 74;
+        var reasons = new List<string> { $"Evaluated profile & product criteria for {productName}." };
 
         long monthlyIncome = 0;
-        if (profileJson.TryGetProperty("monthly_income", out var mi) && mi.TryGetInt64(out var miVal))
+        if (TryGetLong(formJson, "monthly_income", out var miVal))
             monthlyIncome = miVal;
-        else if (profileJson.TryGetProperty("annualIncome", out var ai) && ai.TryGetInt64(out var aiVal))
+        else if (TryGetLong(profileJson, "monthly_income", out var miTop))
+            monthlyIncome = miTop;
+        else if (TryGetLong(profileJson, "annualIncome", out var aiVal))
             monthlyIncome = aiVal / 12;
-        else if (profileJson.TryGetProperty("AnnualIncome", out var ai2) && ai2.TryGetInt64(out var ai2Val))
-            monthlyIncome = ai2Val / 12;
 
         if (rulesJson.TryGetProperty("min_income", out var minIncEl) && minIncEl.TryGetInt64(out var minInc))
         {
-            if (monthlyIncome >= minInc)
+            if (monthlyIncome >= minInc * 2)
             {
-                score += 14;
+                score += 18;
+                reasons.Add($"Strong monthly income (₹{monthlyIncome:N0}) comfortably exceeds the ₹{minInc:N0} requirement.");
+            }
+            else if (monthlyIncome >= minInc)
+            {
+                score += 12;
                 reasons.Add($"Monthly income (₹{monthlyIncome:N0}) meets the ₹{minInc:N0} minimum requirement.");
             }
             else if (monthlyIncome > 0)
             {
-                score -= 30;
+                score -= 28;
                 reasons.Add($"Monthly income (₹{monthlyIncome:N0}) is below the recommended ₹{minInc:N0} threshold.");
             }
             else
             {
-                score -= 10;
-                reasons.Add($"Minimum monthly income requirement is ₹{minInc:N0}; complete income details to improve accuracy.");
+                score -= 8;
+                reasons.Add($"Minimum monthly income requirement is ₹{minInc:N0}; enter your monthly income to verify eligibility.");
             }
         }
         else
         {
-            score += 10;
-            reasons.Add("No strict minimum income threshold applies for this product.");
+            score += 8;
+            reasons.Add("No strict minimum income threshold applies for this deposit/account product.");
         }
 
-        bool kycVerified = false;
-        if (profileJson.TryGetProperty("kyc_verified", out var kv) && kv.ValueKind == JsonValueKind.True)
-            kycVerified = true;
+        // Product-specific form heuristics
+        if (TryGetLong(formJson, "initial_deposit", out var initDep))
+        {
+            if (initDep >= 10000) { score += 6; reasons.Add($"Healthy opening deposit of ₹{initDep:N0} boosts onboarding score."); }
+            else { reasons.Add($"Opening deposit of ₹{initDep:N0} meets the ₹500 minimum."); }
+        }
+        if (TryGetLong(formJson, "deposit_amount", out var fdAmt))
+        {
+            if (fdAmt >= 25000) { score += 8; reasons.Add($"Fixed deposit of ₹{fdAmt:N0} qualifies for priority 7.5% p.a. booking."); }
+            else { reasons.Add($"Deposit amount of ₹{fdAmt:N0} meets the ₹1,000 minimum."); }
+        }
+        if (TryGetLong(formJson, "loan_amount", out var loanAmt) && monthlyIncome > 0)
+        {
+            var ratio = (double)loanAmt / (monthlyIncome * 12);
+            if (ratio <= 3.0) { score += 5; reasons.Add("Requested loan amount is well within a healthy debt-to-income ratio."); }
+            else { score -= 12; reasons.Add("Requested loan amount is high relative to declared annual income."); }
+        }
 
+        bool kycVerified = profileJson.TryGetProperty("kyc_verified", out var kv) && kv.ValueKind == JsonValueKind.True;
         if (kycVerified)
         {
             score += 8;
-            reasons.Add("KYC identity verification is complete.");
+            reasons.Add("KYC identity verification is on file (Level 2+ clearance).");
         }
         else
         {
-            reasons.Add("Complete KYC document upload to unlock instant processing.");
+            reasons.Add("Complete KYC document upload to unlock instant approval.");
         }
 
         score = Math.Clamp(score, 15, 98);
         var rec = score >= 85 ? "highly_eligible" : score >= 65 ? "eligible" : score >= 45 ? "borderline" : "not_eligible";
         return new EligibilityResult(score, rec, reasons.ToArray());
+    }
+
+    private static bool TryGetLong(JsonElement obj, string propName, out long value)
+    {
+        value = 0;
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(propName, out var el))
+            return false;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out value))
+            return true;
+        if (el.ValueKind == JsonValueKind.String && long.TryParse(el.GetString(), out value))
+            return true;
+        return false;
     }
 
     private async Task<string> CallGroqAsync(string systemPrompt, string userMessage, CancellationToken ct)

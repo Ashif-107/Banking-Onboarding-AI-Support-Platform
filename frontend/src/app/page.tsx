@@ -1,10 +1,41 @@
 // src/app/page.tsx — Landing Page
+import { Suspense } from "react";
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 
-export default async function LandingPage() {
+async function NavAuthLinks() {
   const { userId } = await auth();
 
+  if (!userId) {
+    return (
+      <>
+        <Link
+          href="/sign-in"
+          className="text-blue-200 hover:text-white transition-colors text-sm"
+        >
+          Sign In
+        </Link>
+        <Link
+          href="/sign-up"
+          className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
+        >
+          Open Account
+        </Link>
+      </>
+    );
+  }
+
+  return (
+    <Link
+      href="/dashboard"
+      className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
+    >
+      Go to Dashboard →
+    </Link>
+  );
+}
+
+export default function LandingPage() {
   return (
     <main className="min-h-screen bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white">
       {/* Nav */}
@@ -16,29 +47,18 @@ export default async function LandingPage() {
           <span className="font-bold text-xl tracking-tight">IncedoBank</span>
         </div>
         <div className="flex items-center gap-4">
-          {!userId ? (
-            <>
+          <Suspense
+            fallback={
               <Link
                 href="/sign-in"
-                className="text-blue-200 hover:text-white transition-colors text-sm"
+                className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm"
               >
                 Sign In
               </Link>
-              <Link
-                href="/sign-up"
-                className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
-              >
-                Open Account
-              </Link>
-            </>
-          ) : (
-            <Link
-              href="/dashboard"
-              className="bg-white text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-blue-50 transition-colors"
-            >
-              Go to Dashboard →
-            </Link>
-          )}
+            }
+          >
+            <NavAuthLinks />
+          </Suspense>
         </div>
       </nav>
 

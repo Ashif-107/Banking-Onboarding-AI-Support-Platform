@@ -1,4 +1,5 @@
 // src/app/(auth)/sign-up/[[...sign-up]]/page.tsx
+import { Suspense } from "react";
 import { SignUp } from "@clerk/nextjs";
 
 export default function SignUpPage() {
@@ -12,14 +13,23 @@ export default function SignUpPage() {
           <h1 className="text-white text-2xl font-bold">Open your account</h1>
           <p className="text-blue-200 text-sm mt-1">Join IncedoBank in under 5 minutes</p>
         </div>
-        <SignUp
-          appearance={{
-            elements: {
-              rootBox: "mx-auto",
-              card: "shadow-2xl rounded-2xl border-0",
-            },
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="bg-white/10 rounded-2xl p-8 text-center text-blue-100 text-sm">
+              Loading sign-up...
+            </div>
+          }
+        >
+          <SignUp
+            fallbackRedirectUrl="/kyc"
+            appearance={{
+              elements: {
+                rootBox: "mx-auto",
+                card: "shadow-2xl rounded-2xl border-0",
+              },
+            }}
+          />
+        </Suspense>
       </div>
     </div>
   );

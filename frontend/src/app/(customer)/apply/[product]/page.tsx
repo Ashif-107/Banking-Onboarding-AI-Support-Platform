@@ -198,17 +198,21 @@ export default function ProductApplicationPage() {
       const res = await api.products.screenEligibility(targetId, formValues);
       setEligibility(res.data);
     } catch {
-      // Offline rule-based preview fallback
+      // Dynamic client fallback if backend API is unreachable
       const income = Number(formValues.monthly_income || 0);
-      const score = income >= 25000 ? 86 : 74;
+      const deposit = Number(formValues.initial_deposit || formValues.deposit_amount || 0);
+      const loan = Number(formValues.loan_amount || 0);
+      let score = 74;
+      const reasons = [`Evaluated ${product.name} form inputs locally (backend unreachable).`];
+      if (income >= 50000) { score += 16; reasons.push(`Monthly income ₹${income.toLocaleString()} is strong.`); }
+      else if (income >= 25000) { score += 10; reasons.push(`Monthly income ₹${income.toLocaleString()} meets baseline criteria.`); }
+      if (deposit >= 10000) { score += 10; reasons.push(`Deposit of ₹${deposit.toLocaleString()} boosts eligibility.`); }
+      if (loan > 500000 && income > 0 && loan > income * 36) { score -= 12; reasons.push("Loan-to-income ratio is elevated."); }
+      score = Math.max(20, Math.min(96, score));
       setEligibility({
         score,
-        recommendation: score >= 85 ? "highly_eligible" : "eligible",
-        reasons: [
-          `Evaluated criteria for ${product.name}.`,
-          "Zero credit-bureau impact pre-screening.",
-          "Complete KYC verification for fastest approval.",
-        ],
+        recommendation: score >= 85 ? "highly_eligible" : score >= 65 ? "eligible" : "borderline",
+        reasons,
       });
     } finally {
       setScreening(false);

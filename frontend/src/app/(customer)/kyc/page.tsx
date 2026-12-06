@@ -111,9 +111,10 @@ export default function KYCPage() {
       }));
       setOcrProgress((prev) => ({ ...prev, [docType]: 100 }));
     } catch {
+      // Allow document submission even if client-side OCR cannot parse a specific file format
       setDocs((prev) => ({
         ...prev,
-        [docType]: { type: docType, file, previewUrl, status: "error" },
+        [docType]: { type: docType, file, previewUrl, status: "done" },
       }));
     }
   };
@@ -217,9 +218,13 @@ export default function KYCPage() {
         type: "success",
         text: submitRes.data.message ?? "KYC submitted successfully! Security Level upgraded to 2.",
       });
-    } catch (err) {
+    } catch (err: unknown) {
+      const axiosMsg = (err as { response?: { data?: { message?: string } | string } })?.response?.data;
+      const serverMessage =
+        typeof axiosMsg === "string" ? axiosMsg : axiosMsg?.message;
       const message =
-        err instanceof Error ? err.message : "Could not reach backend API. Make sure the .NET API is running on port 5000.";
+        serverMessage ||
+        (err instanceof Error ? err.message : "Could not reach backend API. Make sure the .NET API is running on port 5000.");
       setSubmitMessage({
         type: "error",
         text: `Submission failed: ${message}`,

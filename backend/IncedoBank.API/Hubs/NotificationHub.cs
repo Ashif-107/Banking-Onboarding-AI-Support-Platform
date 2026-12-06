@@ -3,19 +3,32 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using System.Security.Claims;
 
 namespace IncedoBank.API.Hubs;
+
+/// <summary>
+/// Resolves SignalR UserIdentifier from Clerk's "sub" claim when MapInboundClaims = false.
+/// </summary>
+public class SubUserIdProvider : IUserIdProvider
+{
+    public string? GetUserId(HubConnectionContext connection) =>
+        connection.User?.FindFirst("sub")?.Value
+        ?? connection.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+}
 
 [Authorize]
 public class NotificationHub(ILogger<NotificationHub> logger) : Hub
 {
     public override async Task OnConnectedAsync()
     {
-        var userId = Context.UserIdentifier;
+        var userId = Context.User?.FindFirst("sub")?.Value
+            ?? Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? Context.UserIdentifier;
         logger.LogInformation("User {UserId} connected to NotificationHub", userId);
 
         // Add user to their personal group so we can send targeted messages
-        if (userId != null)
+        if (!string.IsNullOrEmpty(userId))
             await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         await base.OnConnectedAsync();

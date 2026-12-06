@@ -21,6 +21,15 @@ export async function runOCR(
   imageFile: File,
   onProgress?: (progress: number) => void
 ): Promise<OCRResult> {
+  // Tesseract.js only supports image MIME types (PNG/JPG/WEBP/BMP), not PDFs
+  if (!imageFile.type.startsWith("image/")) {
+    return {
+      text: "",
+      confidence: 0,
+      extractedFields: {},
+    };
+  }
+
   const result = await Tesseract.recognize(imageFile, "eng", {
     logger: (m) => {
       if (m.status === "recognizing text" && onProgress) {
@@ -74,9 +83,9 @@ export async function validateImageQuality(file: File): Promise<{
 }> {
   const issues: string[] = [];
 
-  // Check file size (too small = likely blurry)
-  if (file.size < 50_000) {
-    issues.push("Image appears too small. Please use a higher resolution image.");
+  // Check file size (too small = likely empty or unreadable)
+  if (file.size < 5_000) {
+    issues.push("File appears too small. Please upload a clear document image or PDF.");
   }
 
   // Check file size (too large = acceptable, just warn)
