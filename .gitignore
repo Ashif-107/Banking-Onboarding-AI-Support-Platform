@@ -7,6 +7,7 @@
 .env.local
 .env.*.local
 *.env
+backend/IncedoBank.API/appsettings.Development.json
 
 # Node / Next.js
 frontend/node_modules/
