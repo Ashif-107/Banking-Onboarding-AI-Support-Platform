@@ -23,9 +23,9 @@ backend/**/*.suo
 backend/.vs/
 *.nupkg
 
+backend/IncedoBank.API/App_Data
 **/bin/
 **/obj/
-backend/IncedoBank.API/App_Data
 
 
 # IDE
