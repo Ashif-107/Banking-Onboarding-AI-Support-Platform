@@ -23,6 +23,10 @@ backend/**/*.suo
 backend/.vs/
 *.nupkg
 
+backend/IncedoBank.API/bin/
+backend/IncedoBank.API/obj/
+backend/IncedoBank.API/App_Data
+
 # IDE
 .idea/
 .vscode/settings.json
