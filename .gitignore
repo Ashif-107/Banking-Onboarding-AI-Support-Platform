@@ -26,6 +26,7 @@ backend/.vs/
 backend/IncedoBank.API/bin/
 backend/IncedoBank.API/obj/
 backend/IncedoBank.API/App_Data
+backend/IncedoBank.API/bin/Debug/net8.0/appsettings.Development.json
 
 # IDE
 .idea/
