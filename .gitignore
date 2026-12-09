@@ -23,10 +23,10 @@ backend/**/*.suo
 backend/.vs/
 *.nupkg
 
-backend/IncedoBank.API/bin/
-backend/IncedoBank.API/obj/
+**/bin/
+**/obj/
 backend/IncedoBank.API/App_Data
-backend/IncedoBank.API/bin/Debug/net8.0/appsettings.Development.json
+
 
 # IDE
 .idea/
@@ -42,6 +42,7 @@ docker-compose.override.yml
 # Logs
 *.log
 logs/
+
 
 # Build artifacts
 dist/
