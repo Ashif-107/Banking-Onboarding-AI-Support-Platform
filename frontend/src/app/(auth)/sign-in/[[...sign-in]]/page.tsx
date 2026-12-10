@@ -11,7 +11,7 @@ export default function SignInPage() {
             <span className="text-blue-900 font-black text-xl">IB</span>
           </div>
           <h1 className="text-white text-2xl font-bold">Welcome back</h1>
-          <p className="text-blue-200 text-sm mt-1">Sign in to your IncedoBank account</p>
+          <p className="text-blue-200 text-sm mt-1">Sign in to your INC Bank account</p>
         </div>
         <Suspense
           fallback={

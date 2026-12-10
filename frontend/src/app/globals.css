@@ -128,3 +128,104 @@
     @apply font-sans;
   }
 }
+
+/* Neobrutalist styling for the signed-in customer workspace. */
+.customer-app {
+  --neo-ink: #111111;
+  --neo-blue: #2453ff;
+  --neo-lime: #b7f34a;
+}
+
+.customer-app h1,
+.customer-app h2,
+.customer-app h3 {
+  color: var(--neo-ink);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+}
+
+.customer-app h1,
+.customer-app h2 {
+  text-transform: uppercase;
+}
+
+.customer-app [class~="rounded-xl"],
+.customer-app [class~="rounded-2xl"],
+.customer-app [class~="rounded-lg"] {
+  border-radius: 0;
+}
+
+.customer-app [class~="border-gray-200"],
+.customer-app [class~="border-gray-100"] {
+  border-width: 2px;
+  border-color: var(--neo-ink);
+}
+
+.customer-app [class~="shadow-sm"],
+.customer-app [class~="shadow-md"] {
+  --tw-shadow: 4px 4px 0 0 var(--neo-ink);
+  --tw-shadow-colored: 4px 4px 0 0 var(--neo-ink);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.customer-app [class~="bg-gray-50"] {
+  background-color: #f5f0e6;
+}
+
+.customer-app [class~="hover:bg-blue-50"]:hover,
+.customer-app [class~="bg-blue-50"] {
+  background-color: #8bd9ff;
+}
+
+.customer-app [class~="bg-blue-700"] {
+  background-color: var(--neo-blue);
+  color: white;
+  border: 2px solid var(--neo-ink);
+  box-shadow: 3px 3px 0 var(--neo-ink);
+}
+
+.customer-app [class~="text-blue-600"],
+.customer-app [class~="text-blue-700"] {
+  color: #173ed0;
+}
+
+.customer-app input,
+.customer-app select,
+.customer-app textarea {
+  border: 2px solid var(--neo-ink);
+  border-radius: 0;
+}
+
+@media (max-width: 767px) {
+  .customer-shell > aside {
+    position: static;
+    width: 100%;
+    height: auto;
+    border-right: 0;
+    border-bottom: 2px solid #111;
+    padding: 0.75rem 1rem;
+  }
+
+  .customer-shell {
+    flex-direction: column;
+  }
+
+  .customer-shell > aside > div:first-child {
+    margin-bottom: 0.5rem;
+  }
+
+  .customer-shell > aside nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .customer-shell > aside > div:last-child {
+    display: none;
+  }
+
+  .customer-app {
+    margin-left: 0;
+    padding: 1rem;
+  }
+}

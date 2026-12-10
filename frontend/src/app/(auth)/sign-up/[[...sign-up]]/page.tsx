@@ -11,7 +11,7 @@ export default function SignUpPage() {
             <span className="text-blue-900 font-black text-xl">IB</span>
           </div>
           <h1 className="text-white text-2xl font-bold">Open your account</h1>
-          <p className="text-blue-200 text-sm mt-1">Join IncedoBank in under 5 minutes</p>
+          <p className="text-blue-200 text-sm mt-1">Join INC Bank in under 5 minutes</p>
         </div>
         <Suspense
           fallback={

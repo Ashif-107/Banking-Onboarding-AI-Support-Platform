@@ -9,7 +9,7 @@ const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "IncedoBank — Digital Banking Suite",
+  title: "INC Bank — Digital Banking",
   description: "Open an account, apply for products, and manage your finances — all online.",
   icons: { icon: "/favicon.ico" },
 };

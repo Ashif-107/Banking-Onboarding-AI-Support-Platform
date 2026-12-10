@@ -45,15 +45,15 @@ export default async function CustomerLayout({
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="customer-shell min-h-screen bg-[#f5f0e6] text-black flex">
       {/* Sidebar */}
-      <aside className="w-60 bg-white border-r border-gray-200 flex flex-col py-6 px-4 fixed h-full">
+      <aside className="w-60 bg-[#b7f34a] border-r-2 border-black flex flex-col py-6 px-4 fixed h-full">
         {/* Logo */}
         <div className="flex items-center gap-3 px-2 mb-8">
-          <div className="w-9 h-9 bg-blue-900 rounded-lg flex items-center justify-center">
-            <span className="text-white font-black text-sm">IB</span>
+          <div className="w-10 h-10 bg-[#ff8b71] border-2 border-black flex items-center justify-center shadow-[3px_3px_0_#000]">
+            <span className="text-black font-black text-xs">INC</span>
           </div>
-          <span className="font-bold text-gray-900 text-lg">IncedoBank</span>
+          <span className="font-black uppercase tracking-[-0.06em] text-black text-lg">INC Bank.</span>
         </div>
 
         {/* Nav Links */}
@@ -62,7 +62,7 @@ export default async function CustomerLayout({
             <Link
               key={link.href}
               href={link.href}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-blue-50 hover:text-blue-700 transition-colors text-sm font-medium group"
+              className="flex items-center gap-3 px-3 py-2.5 border-2 border-transparent text-black hover:border-black hover:bg-white hover:shadow-[3px_3px_0_#000] transition-all text-sm font-bold group"
             >
               <span className="text-base">{link.icon}</span>
               {link.label}
@@ -71,12 +71,12 @@ export default async function CustomerLayout({
         </nav>
 
         {/* User Button */}
-        <div className="border-t border-gray-200 pt-4 px-2">
+        <div className="border-t-2 border-black pt-4 px-2">
           <UserButton
             appearance={{
               elements: {
                 userButtonBox: "flex items-center gap-3",
-                userButtonOuterIdentifier: "text-sm font-medium text-gray-700",
+                userButtonOuterIdentifier: "text-sm font-bold text-black",
               },
             }}
             showName
@@ -85,7 +85,7 @@ export default async function CustomerLayout({
       </aside>
 
       {/* Main Content */}
-      <main className="ml-60 flex-1 p-8">{children}</main>
+      <main className="customer-app ml-60 min-w-0 flex-1 bg-[#f5f0e6] p-5 sm:p-8">{children}</main>
     </div>
   );
 }
