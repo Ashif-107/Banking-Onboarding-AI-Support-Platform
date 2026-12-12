@@ -25,7 +25,7 @@
     <!-- JWT Auth (Clerk JWT verification) -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
 
-    <!-- Cloudflare R2 (AWS S3-compatible SDK) -->
+    <!-- Amazon S3 (AWS SDK) -->
     <PackageReference Include="AWSSDK.S3" Version="3.7.414.5" />
 
     <!-- PDF Generation (QuestPDF — free, OSS) -->

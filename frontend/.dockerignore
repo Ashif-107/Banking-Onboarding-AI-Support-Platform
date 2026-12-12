@@ -1,0 +1,10 @@
+node_modules
+.next
+out
+.git
+.pnpm-store
+coverage
+*.log
+.env
+.env.*
+!.env.example

@@ -1,5 +1,4 @@
-// Services/Storage/R2StorageService.cs
-// Cloudflare R2 storage (S3-compatible, zero egress fees) with local filesystem dev fallback
+// Amazon S3 presigned uploads with a local filesystem fallback for development.
 
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -8,40 +7,28 @@ namespace IncedoBank.API.Services.Storage;
 
 public interface IStorageService
 {
-    bool IsR2Configured { get; }
+    bool IsS3Configured { get; }
     Task<string> GenerateUploadUrlAsync(string objectKey, string contentType, int expiryMinutes = 15, CancellationToken ct = default);
     Task<string> GenerateDownloadUrlAsync(string objectKey, int expiryMinutes = 60, CancellationToken ct = default);
     Task SaveLocalAsync(string objectKey, Stream stream, CancellationToken ct = default);
     Task DeleteObjectAsync(string objectKey, CancellationToken ct = default);
 }
 
-public class R2StorageService(
+public class S3StorageService(
     IAmazonS3 s3Client,
     IConfiguration config,
     IWebHostEnvironment env,
-    ILogger<R2StorageService> logger) : IStorageService
+    ILogger<S3StorageService> logger) : IStorageService
 {
-    private string BucketName => config["Cloudflare:R2:BucketName"] ?? "incedo-bank-docs";
+    private string BucketName => config["AWS:S3:BucketName"] ?? string.Empty;
 
-    public bool IsR2Configured
-    {
-        get
-        {
-            var accountId = config["Cloudflare:R2:AccountId"];
-            var accessKey = config["Cloudflare:R2:AccessKeyId"];
-            return !string.IsNullOrWhiteSpace(accountId)
-                && !accountId.Contains("your-cloudflare", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(accessKey)
-                && !accessKey.Contains("your-r2", StringComparison.OrdinalIgnoreCase);
-        }
-    }
+    public bool IsS3Configured => !string.IsNullOrWhiteSpace(BucketName);
 
     public Task<string> GenerateUploadUrlAsync(
         string objectKey, string contentType, int expiryMinutes = 15, CancellationToken ct = default)
     {
-        if (!IsR2Configured)
+        if (!IsS3Configured)
         {
-            // Fall back to local backend upload endpoint so KYC works without Cloudflare credentials
             return Task.FromResult($"/api/kyc/local-upload?objectKey={Uri.EscapeDataString(objectKey)}");
         }
 
@@ -55,14 +42,14 @@ public class R2StorageService(
         };
 
         var url = s3Client.GetPreSignedURL(request);
-        logger.LogDebug("Generated R2 upload URL for {ObjectKey}", objectKey);
+        logger.LogDebug("Generated S3 upload URL for {ObjectKey}", objectKey);
         return Task.FromResult(url);
     }
 
     public Task<string> GenerateDownloadUrlAsync(
         string objectKey, int expiryMinutes = 60, CancellationToken ct = default)
     {
-        if (!IsR2Configured)
+        if (!IsS3Configured)
         {
             return Task.FromResult($"/api/kyc/local-file?objectKey={Uri.EscapeDataString(objectKey)}");
         }
@@ -83,9 +70,10 @@ public class R2StorageService(
         var baseDir = Path.Combine(env.ContentRootPath, "App_Data", "uploads");
         var sanitized = objectKey.Replace('/', Path.DirectorySeparatorChar);
         var fullPath = Path.GetFullPath(Path.Combine(baseDir, sanitized));
+        var normalizedBaseDir = Path.GetFullPath(baseDir) + Path.DirectorySeparatorChar;
 
-        // Guard against directory traversal
-        if (!fullPath.StartsWith(Path.GetFullPath(baseDir), StringComparison.OrdinalIgnoreCase))
+        // Guard against directory traversal.
+        if (!fullPath.StartsWith(normalizedBaseDir, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Invalid object key path.");
 
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
@@ -96,8 +84,8 @@ public class R2StorageService(
 
     public async Task DeleteObjectAsync(string objectKey, CancellationToken ct = default)
     {
-        if (!IsR2Configured) return;
+        if (!IsS3Configured) return;
         await s3Client.DeleteObjectAsync(BucketName, objectKey, ct);
-        logger.LogInformation("Deleted R2 object {ObjectKey}", objectKey);
+        logger.LogInformation("Deleted S3 object {ObjectKey}", objectKey);
     }
 }

@@ -32,13 +32,13 @@ services:
         sync: false
       - key: HuggingFace__ApiKey
         sync: false
-      - key: Cloudflare__R2__AccountId
+      - key: AWS__Region
+        value: ap-south-1
+      - key: AWS__S3__BucketName
         sync: false
-      - key: Cloudflare__R2__AccessKeyId
+      - key: AWS_ACCESS_KEY_ID
         sync: false
-      - key: Cloudflare__R2__SecretAccessKey
+      - key: AWS_SECRET_ACCESS_KEY
         sync: false
-      - key: Cloudflare__R2__BucketName
-        value: incedo-bank-docs
       - key: Resend__ApiKey
         sync: false

@@ -4,7 +4,7 @@
   <h1>🏦 IncedoBank Digital Suite</h1>
   <p>Full-stack banking onboarding platform + AI Agent Cockpit</p>
   <p>
-    <strong>Next.js 16 · .NET 8 · Groq AI · HuggingFace · Neon · Cloudflare R2</strong>
+    <strong>Next.js 16 · .NET 8 · PostgreSQL · Redis · Amazon S3</strong>
   </p>
   <p>
     <img src="https://img.shields.io/badge/cost-$0%2Fmonth-brightgreen" />
@@ -42,7 +42,7 @@ pnpm dev
 ```bash
 cd backend/IncedoBank.API
 cp appsettings.json appsettings.Development.json
-# Fill in API keys (Groq, HuggingFace, R2)
+# Fill in API keys (Groq, Hugging Face, Resend)
 # Then run:
 dotnet restore
 dotnet run
@@ -71,9 +71,10 @@ dotnet run
 1. Go to https://neon.tech → Create free project
 2. Copy connection string → set as `ConnectionStrings:DefaultConnection` on Render
 
-### Cloudflare R2 (Document Storage)
-1. Go to https://dash.cloudflare.com → R2 → Create bucket `incedo-bank-docs`
-2. Manage R2 API Tokens → Create token → Copy AccessKeyId + SecretAccessKey
+### Amazon S3 (KYC document storage)
+1. Create a private S3 bucket and keep Block Public Access enabled.
+2. Configure the API's AWS region and bucket name.
+3. In AWS, grant the API's ECS task role access to the bucket. Do not put AWS keys in the repository or image.
 
 ### Resend (Email)
 1. Go to https://resend.com → Create free account
@@ -99,6 +100,7 @@ incedo-bank/
 │
 ├── backend/
 │   └── IncedoBank.API/          # .NET 8 ASP.NET Core
+│       └── Dockerfile           # Production API image
 │       ├── Controllers/         # REST API controllers
 │       ├── Domain/              # Entity models
 │       ├── Infrastructure/      # EF Core, DbContext
@@ -108,6 +110,7 @@ incedo-bank/
 │       │   └── NBA/             # Next-Best Action engine
 │       └── Hubs/                # SignalR notification hub
 │
+├── frontend/Dockerfile          # Production Next.js image
 ├── docker-compose.yml           # Local dev services
 ├── render.yaml                  # Render.com deployment
 └── .github/workflows/           # GitHub Actions CI/CD
@@ -129,6 +132,6 @@ incedo-bank/
 
 ---
 
-## 💰 Total Monthly Cost: $0
+## 💰 Hosting cost
 
-All services run on permanent free tiers. No credit card required for development.
+Local development uses Docker. AWS hosting costs depend on the account's Free Tier eligibility, credits, selected resources, region, and traffic. AWS promotional credits are temporary; estimate the deployment in the AWS Pricing Calculator and monitor billing before leaving resources running.

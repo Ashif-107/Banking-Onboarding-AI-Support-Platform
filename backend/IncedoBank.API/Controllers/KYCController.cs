@@ -51,7 +51,7 @@ public class KYCController(
         });
     }
 
-    // POST /api/kyc/upload-url — Generate a pre-signed R2 upload URL (or local fallback URL)
+    // POST /api/kyc/upload-url — Generate a pre-signed S3 upload URL (or local fallback URL)
     [HttpPost("upload-url")]
     public async Task<IActionResult> GetUploadUrl([FromBody] UploadUrlRequest req, CancellationToken ct = default)
     {
@@ -64,7 +64,7 @@ public class KYCController(
 
         var uploadUrl = await storage.GenerateUploadUrlAsync(objectKey, req.MimeType, 15, ct);
 
-        return Ok(new { uploadUrl, objectKey, isLocalFallback = !storage.IsR2Configured });
+        return Ok(new { uploadUrl, objectKey, isLocalFallback = !storage.IsS3Configured });
     }
 
     // PUT /api/kyc/local-upload — Local development file upload endpoint when Cloudflare R2 isn't configured

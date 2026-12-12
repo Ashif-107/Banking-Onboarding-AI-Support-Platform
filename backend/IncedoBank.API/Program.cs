@@ -1,6 +1,6 @@
 // Program.cs — Main application entry point
 
-using Amazon.Runtime;
+using Amazon;
 using Amazon.S3;
 using IncedoBank.API.Hubs;
 using IncedoBank.API.Infrastructure.Persistence;
@@ -10,6 +10,7 @@ using IncedoBank.API.Services.Email;
 using IncedoBank.API.Services.NBA;
 using IncedoBank.API.Services.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -24,6 +25,12 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+
+    // Trust forwarded scheme/address headers from the local reverse proxy only.
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    });
 
     // ---------------------------------------------------------------
     // Serilog
@@ -58,19 +65,14 @@ try
     builder.Services.AddStackExchangeRedisCache(opt => opt.ConfigurationOptions = redisOptions);
 
     // ---------------------------------------------------------------
-    // Cloudflare R2 (S3-compatible, zero egress fees)
+    // Amazon S3 (use the ECS task role in AWS; local uploads remain available without a bucket)
     // ---------------------------------------------------------------
-    var r2Config = builder.Configuration.GetSection("Cloudflare:R2");
-    var r2Credentials = new BasicAWSCredentials(
-        r2Config["AccessKeyId"] ?? "placeholder",
-        r2Config["SecretAccessKey"] ?? "placeholder");
-    var r2ClientConfig = new AmazonS3Config
-    {
-        ServiceURL = $"https://{r2Config["AccountId"] ?? "placeholder"}.r2.cloudflarestorage.com",
-        ForcePathStyle = true
-    };
-    builder.Services.AddSingleton<IAmazonS3>(new AmazonS3Client(r2Credentials, r2ClientConfig));
-    builder.Services.AddScoped<IStorageService, R2StorageService>();
+    var s3BucketName = builder.Configuration["AWS:S3:BucketName"];
+    var s3RegionName = builder.Configuration["AWS:Region"] ?? "ap-south-1";
+    builder.Services.AddSingleton<IAmazonS3>(_ => string.IsNullOrWhiteSpace(s3BucketName)
+        ? new AmazonS3Client(new Amazon.Runtime.AnonymousAWSCredentials(), RegionEndpoint.GetBySystemName(s3RegionName))
+        : new AmazonS3Client(RegionEndpoint.GetBySystemName(s3RegionName)));
+    builder.Services.AddScoped<IStorageService, S3StorageService>();
 
     // ---------------------------------------------------------------
     // HTTP Clients (Groq, HuggingFace, Resend)
@@ -183,6 +185,7 @@ try
     var app = builder.Build();
     // ===================================================================
 
+    app.UseForwardedHeaders();
     app.UseSerilogRequestLogging();
 
     if (app.Environment.IsDevelopment())

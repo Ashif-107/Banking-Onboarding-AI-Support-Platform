@@ -26,7 +26,7 @@ export default async function CustomerLayout({
   try {
     const [user, token] = await Promise.all([currentUser(), session.getToken()]);
     if (user && token) {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
       await fetch(`${apiUrl}/api/users/sync`, {
         method: "POST",
         headers: {
