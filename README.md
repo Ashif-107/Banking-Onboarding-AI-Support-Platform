@@ -1,18 +1,15 @@
 <div align="center">
-  <h1>🏦 INC Bank  (Banking-Onboarding-AI-Support-Platform)</h1>
+  <h1>🏦 INC Bank  </h1>
+
+  <h2>Check it out here - <a href="https://incbank.itzashif.me">incbank.itzashif.me</a>
+  </h2>
   <p>
     <strong>Secure Digital Banking Onboarding Platform + AI Support Agent Cockpit</strong>
   </p>
   <p>
     Next.js 16 · .NET 8 · PostgreSQL (<code>pgvector</code>) · Redis · Clerk · Groq AI · Hugging Face · AWS (ECS, EC2, ECR, RDS, S3)
   </p>
-  <p>
-    <img src="https://img.shields.io/badge/Frontend-Next.js%2016-black?logo=next.js" alt="Next.js" />
-    <img src="https://img.shields.io/badge/Backend-.NET%208%20API-512BD4?logo=dotnet" alt=".NET 8" />
-    <img src="https://img.shields.io/badge/Database-PostgreSQL%20%2B%20pgvector-336791?logo=postgresql" alt="PostgreSQL" />
-    <img src="https://img.shields.io/badge/Cloud-AWS%20(ap--southeast--2)-FF9900?logo=amazonwebservices" alt="AWS" />
-    <img src="https://img.shields.io/badge/AI-Groq%20Llama%203.3%20%26%20RoBERTa-orange" alt="AI" />
-  </p>
+  <img src="docs/screenshots/home-page.png">
 </div>
 
 ---
@@ -63,8 +60,10 @@
 |---|---|
 | ![Agent Cockpit](docs/screenshots/agent-cockpit.png) | ![AI Ticket Workspace](docs/screenshots/agent-workspace.png) |
 
-| AI Agent Cockpit Analytics  |
-![Agent Analytics](docs/screenshots/agent-analytics.png) 
+
+| AI Agent Analytics | Customer Support Page |
+|---|---|
+| ![Agent Analytics](docs/screenshots/agent-analytics.png)  | ![Customer Support](docs/screenshots/customer-support.png) |
 
 ---
 
