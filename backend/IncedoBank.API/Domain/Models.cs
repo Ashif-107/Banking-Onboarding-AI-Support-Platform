@@ -219,3 +219,20 @@ public class AuditEvent
     public string? UserAgent { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// ---- NBA Action Log ----
+public class NbaActionLog
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? TicketId { get; set; }
+    public Guid? CustomerId { get; set; }
+    public string AgentId { get; set; } = string.Empty;
+    public string ActionType { get; set; } = string.Empty;
+    public Dictionary<string, object>? ActionData { get; set; }
+    public decimal? PredictionScore { get; set; }
+    public string? Outcome { get; set; } = "executed";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public Ticket? Ticket { get; set; }
+    public Customer? Customer { get; set; }
+}

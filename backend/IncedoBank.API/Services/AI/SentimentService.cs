@@ -37,16 +37,66 @@ public class SentimentService(IHttpClientFactory httpFactory, IConfiguration con
     private const string EmotionModel = "j-hartmann/emotion-english-distilroberta-base";
     private const string HfBaseUrl = "https://api-inference.huggingface.co/models/";
 
-    public async Task<SentimentResult> AnalyzeAsync(string text, CancellationToken ct = default)
+    private bool IsHfConfigured
     {
-        var (sentimentLabel, sentimentScore) = await GetSentimentAsync(text, ct);
-        var emotions = await GetEmotionsAsync(text, ct);
-        var churnRisk = ComputeChurnRisk(sentimentLabel, sentimentScore, emotions);
-
-        return new SentimentResult(sentimentLabel, sentimentScore, churnRisk, emotions);
+        get
+        {
+            var key = config["HuggingFace:ApiKey"];
+            return !string.IsNullOrWhiteSpace(key)
+                && !key.Contains("your-huggingface", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
-    private async Task<(string label, decimal score)> GetSentimentAsync(string text, CancellationToken ct)
+    public async Task<SentimentResult> AnalyzeAsync(string text, CancellationToken ct = default)
+    {
+        if (!IsHfConfigured)
+        {
+            return AnalyzeHeuristicFallback(text);
+        }
+
+        var sentiment = await GetSentimentAsync(text, ct);
+        var emotions = await GetEmotionsAsync(text, ct);
+        if (sentiment is null || emotions is null)
+        {
+            return AnalyzeHeuristicFallback(text);
+        }
+
+        var churnRisk = ComputeChurnRisk(sentiment.Value.label, sentiment.Value.score, emotions);
+        return new SentimentResult(sentiment.Value.label, sentiment.Value.score, churnRisk, emotions);
+    }
+
+    private static SentimentResult AnalyzeHeuristicFallback(string text)
+    {
+        var lower = text.ToLowerInvariant();
+        string[] negWords = ["angry", "frustrated", "blocked", "charged", "delay", "delayed", "stuck", "worst", "cancel", "close", "unacceptable", "fraud", "failed", "pending", "complaint", "issue", "urgent", "fee"];
+        string[] posWords = ["thank", "great", "good", "happy", "smooth", "love", "appreciate", "fast", "awesome"];
+
+        var negHits = negWords.Count(w => lower.Contains(w));
+        var posHits = posWords.Count(w => lower.Contains(w));
+
+        if (negHits > posHits)
+        {
+            var score = Math.Min(0.95m, 0.58m + (negHits * 0.09m));
+            var anger = Math.Min(0.85m, 0.25m + (negHits * 0.12m));
+            var fear = lower.Contains("fraud") || lower.Contains("blocked") ? 0.30m : 0.10m;
+            var sadness = 0.15m;
+            var neutral = Math.Max(0.05m, 1m - anger - fear - sadness);
+            var emotions = new EmotionBreakdown(anger, 0.02m, sadness, fear, 0.03m, neutral);
+            return new SentimentResult("negative", score, ComputeChurnRisk("negative", score, emotions), emotions);
+        }
+
+        if (posHits > negHits)
+        {
+            var score = Math.Min(0.95m, 0.65m + (posHits * 0.08m));
+            var emotions = new EmotionBreakdown(0.02m, 0.72m, 0.02m, 0.01m, 0.05m, 0.18m);
+            return new SentimentResult("positive", score, 0.02m, emotions);
+        }
+
+        var neutralEmotions = new EmotionBreakdown(0.05m, 0.10m, 0.05m, 0.05m, 0.05m, 0.70m);
+        return new SentimentResult("neutral", 0.65m, 0.12m, neutralEmotions);
+    }
+
+    private async Task<(string label, decimal score)?> GetSentimentAsync(string text, CancellationToken ct)
     {
         try
         {
@@ -57,7 +107,7 @@ public class SentimentService(IHttpClientFactory httpFactory, IConfiguration con
                 new StringContent(payload, Encoding.UTF8, "application/json"),
                 ct);
 
-            if (!response.IsSuccessStatusCode) return ("neutral", 0.5m);
+            if (!response.IsSuccessStatusCode) return null;
 
             var json = await response.Content.ReadAsStringAsync(ct);
             var doc = JsonDocument.Parse(json);
@@ -82,12 +132,12 @@ public class SentimentService(IHttpClientFactory httpFactory, IConfiguration con
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "HuggingFace sentiment API failed, using neutral fallback");
-            return ("neutral", 0.5m);
+            logger.LogWarning(ex, "HuggingFace sentiment API failed, falling back to heuristic analyzer");
+            return null;
         }
     }
 
-    private async Task<EmotionBreakdown> GetEmotionsAsync(string text, CancellationToken ct)
+    private async Task<EmotionBreakdown?> GetEmotionsAsync(string text, CancellationToken ct)
     {
         try
         {
@@ -98,7 +148,7 @@ public class SentimentService(IHttpClientFactory httpFactory, IConfiguration con
                 new StringContent(payload, Encoding.UTF8, "application/json"),
                 ct);
 
-            if (!response.IsSuccessStatusCode) return new EmotionBreakdown(0, 0, 0, 0, 0, 1);
+            if (!response.IsSuccessStatusCode) return null;
 
             var json = await response.Content.ReadAsStringAsync(ct);
             var doc = JsonDocument.Parse(json);
@@ -120,8 +170,8 @@ public class SentimentService(IHttpClientFactory httpFactory, IConfiguration con
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "HuggingFace emotion API failed, using neutral fallback");
-            return new EmotionBreakdown(0, 0, 0, 0, 0, 1);
+            logger.LogWarning(ex, "HuggingFace emotion API failed, falling back to heuristic analyzer");
+            return null;
         }
     }
 

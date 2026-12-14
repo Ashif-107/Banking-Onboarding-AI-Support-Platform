@@ -60,6 +60,11 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
 
     public async Task<TicketSummaryResult> SummarizeTicketAsync(string ticketText, CancellationToken ct = default)
     {
+        if (!IsGroqConfigured)
+        {
+            return SummarizeFallback(ticketText);
+        }
+
         const string systemPrompt = """
             You are a banking support ticket summarizer. Analyze the ticket and return ONLY valid JSON with these fields:
             {
@@ -73,10 +78,9 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
             Be concise and accurate. No explanations, only JSON.
             """;
 
-        var result = await CallGroqAsync(systemPrompt, ticketText, ct);
-
         try
         {
+            var result = await CallGroqAsync(systemPrompt, ticketText, ct);
             var json = JsonDocument.Parse(result).RootElement;
             return new TicketSummaryResult(
                 json.GetProperty("summary").GetString() ?? "",
@@ -89,14 +93,19 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to parse Groq summarization response");
-            return new TicketSummaryResult(result, "general", "medium", [], 5, "neutral");
+            logger.LogWarning(ex, "Groq summarization failed; using deterministic summary fallback");
+            return SummarizeFallback(ticketText);
         }
     }
 
     public async Task<SuggestedResponsesResult> GenerateResponsesAsync(
         string ticketText, string? summary, List<string> policyChunks, CancellationToken ct = default)
     {
+        if (!IsGroqConfigured)
+        {
+            return GenerateResponsesFallback(ticketText, summary, policyChunks);
+        }
+
         var context = policyChunks.Count > 0
             ? $"\n\nRelevant policy context:\n{string.Join("\n---\n", policyChunks)}"
             : "";
@@ -113,10 +122,10 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
             """;
 
         var userMessage = $"Ticket: {ticketText}\n\nSummary: {summary ?? "N/A"}";
-        var result = await CallGroqAsync(systemPrompt, userMessage, ct);
 
         try
         {
+            var result = await CallGroqAsync(systemPrompt, userMessage, ct);
             var json = JsonDocument.Parse(result).RootElement;
             return new SuggestedResponsesResult(
                 json.GetProperty("formal").GetString() ?? "",
@@ -126,9 +135,77 @@ public class GroqService(IHttpClientFactory httpFactory, IConfiguration config, 
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to parse Groq response generation");
-            return new SuggestedResponsesResult(result, result, result);
+            logger.LogWarning(ex, "Groq response generation failed; using policy-grounded fallback drafts");
+            return GenerateResponsesFallback(ticketText, summary, policyChunks);
         }
+    }
+
+    private static TicketSummaryResult SummarizeFallback(string ticketText)
+    {
+        var lower = ticketText.ToLowerInvariant();
+        var tags = new List<string>();
+        var issueType = "general";
+
+        if (lower.Contains("kyc") || lower.Contains("aadhaar") || lower.Contains("pan") || lower.Contains("document"))
+        {
+            issueType = "kyc";
+            tags.Add("kyc");
+        }
+        if (lower.Contains("card") || lower.Contains("credit") || lower.Contains("debit"))
+        {
+            if (issueType == "general") issueType = "card";
+            tags.Add("card");
+        }
+        if (lower.Contains("loan") || lower.Contains("emi") || lower.Contains("interest"))
+        {
+            if (issueType == "general") issueType = "loan";
+            tags.Add("loan");
+        }
+        if (lower.Contains("fee") || lower.Contains("charge") || lower.Contains("payment") || lower.Contains("transfer"))
+        {
+            if (issueType == "general") issueType = "payment";
+            tags.Add("payment");
+        }
+        if (lower.Contains("account") || lower.Contains("savings") || lower.Contains("deposit"))
+        {
+            if (issueType == "general") issueType = "account_issue";
+            tags.Add("account");
+        }
+        if (tags.Count == 0) tags.Add("general");
+
+        var isUrgent = lower.Contains("urgent") || lower.Contains("immediately") || lower.Contains("blocked") || lower.Contains("fraud");
+        var isNegative = lower.Contains("angry") || lower.Contains("frustrated") || lower.Contains("worst") || lower.Contains("unacceptable") || lower.Contains("delay");
+        var urgency = isUrgent ? "high" : isNegative ? "medium" : "low";
+        var complexity = Math.Clamp(3 + tags.Count + (isUrgent ? 3 : 0) + (ticketText.Length > 250 ? 2 : 0), 1, 10);
+        var sentimentHint = isUrgent ? "angry" : isNegative ? "frustrated" : "neutral";
+
+        var preview = ticketText.Length > 180 ? ticketText[..180].Trim() + "..." : ticketText.Trim();
+        var summary = $"Customer raised a {issueType.Replace('_', ' ')} inquiry ({urgency} urgency): {preview}";
+
+        return new TicketSummaryResult(summary, issueType, urgency, tags.ToArray(), complexity, sentimentHint);
+    }
+
+    private static SuggestedResponsesResult GenerateResponsesFallback(
+        string ticketText, string? summary, List<string> policyChunks)
+    {
+        var policyNote = policyChunks.Count > 0
+            ? $" Per our banking policy guidelines ({policyChunks[0][..Math.Min(policyChunks[0].Length, 120)]}...), we are reviewing your case on priority."
+            : "";
+
+        var formal =
+            $"Dear Valued Customer,\n\nThank you for contacting IncedoBank Support regarding your concern. " +
+            $"We have reviewed the details ({summary ?? "your recent request"}) and logged it for immediate attention.{policyNote}\n\n" +
+            $"Our specialist team will update your application/account status shortly. Please let us know if you have any additional reference documents to share.\n\nSincerely,\nIncedoBank Support Team";
+
+        var empathetic =
+            $"Hello,\n\nI completely understand how frustrating this delay must feel, and I sincerely apologize for the inconvenience caused. " +
+            $"I have personally reviewed your issue and am prioritizing it right now.{policyNote}\n\n" +
+            $"You do not need to resubmit anything unless requested—we will keep you updated every step of the way.";
+
+        var concise =
+            $"Hi! We've reviewed your request and are resolving it on priority.{policyNote} We'll notify you here and via email as soon as the update is complete.";
+
+        return new SuggestedResponsesResult(formal, empathetic, concise);
     }
 
     public async Task<EligibilityResult> ScreenEligibilityAsync(

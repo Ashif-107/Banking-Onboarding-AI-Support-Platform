@@ -39,8 +39,8 @@ public class NBAService(ILogger<NBAService> logger) : INBAService
             ));
         }
 
-        // Rule 2: Waive fee for frustrated customers in good standing
-        if (sentiment == "frustrated" || sentiment == "angry")
+        // Rule 2: Waive fee for frustrated/negative customers in good standing
+        if (sentiment is "negative" or "frustrated" or "angry" || (ticket.EmotionBreakdown?.GetValueOrDefault("anger") ?? 0m) >= 0.30m)
         {
             actions.Add(new NBAAction(
                 "waive_fee",

@@ -11,6 +11,7 @@ const navLinks = [
   { href: "/apply", label: "Apply", icon: "📋" },
   { href: "/kyc", label: "KYC", icon: "🪪" },
   { href: "/notifications", label: "Notifications", icon: "🔔" },
+  { href: "/support", label: "Support", icon: "💬" },
   { href: "/profile", label: "Profile", icon: "👤" },
 ];
 

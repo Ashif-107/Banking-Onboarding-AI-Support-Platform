@@ -38,7 +38,13 @@ export default async function AgentLayout({ children }: { children: React.ReactN
             </Link>
           ))}
         </nav>
-        <div className="border-t border-slate-700 pt-4 px-2">
+        <div className="border-t border-slate-700 pt-4 px-2 space-y-3">
+          <Link
+            href="/dashboard"
+            className="block text-xs text-slate-400 hover:text-white transition-colors"
+          >
+            ← Customer Portal
+          </Link>
           <UserButton showName appearance={{ elements: { userButtonOuterIdentifier: "text-xs text-slate-400" } }} />
         </div>
       </aside>

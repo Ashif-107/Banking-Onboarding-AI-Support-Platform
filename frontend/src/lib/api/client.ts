@@ -89,15 +89,30 @@ export function buildApiModules(client: AxiosInstance = apiClient) {
     tickets: {
       create: (data: { subject: string; rawText: string; channel: string }) =>
         client.post("/api/tickets", data),
-      getAll: (params?: { status?: string; page?: number }) =>
+      getAll: (params?: { status?: string; q?: string; page?: number }) =>
         client.get("/api/tickets", { params }),
+      getMine: () => client.get("/api/tickets/my"),
+      getAnalytics: () => client.get("/api/tickets/analytics"),
       getById: (id: string) => client.get(`/api/tickets/${id}`),
       summarize: (id: string) => client.post(`/api/tickets/${id}/summarize`),
       getSuggestedResponses: (id: string) =>
         client.get(`/api/tickets/${id}/responses/suggest`),
       sendResponse: (id: string, data: { finalResponse: string; tone: string; aiDraft?: string }) =>
         client.post(`/api/tickets/${id}/responses`, data),
+      updateStatus: (id: string, status: string) =>
+        client.patch(`/api/tickets/${id}/status`, { status }),
       getNBA: (id: string) => client.get(`/api/tickets/${id}/nba`),
+      logNBAAction: (
+        id: string,
+        data: { actionType: string; actionData?: unknown; predictionScore?: number }
+      ) => client.post(`/api/tickets/${id}/nba/log`, data),
+    },
+    agentReview: {
+      getPending: () => client.get("/api/agent/reviews"),
+      reviewKyc: (kycRecordId: string, approved: boolean, reason?: string) =>
+        client.post(`/api/agent/reviews/kyc/${kycRecordId}`, { approved, reason }),
+      reviewApplication: (applicationId: string, approved: boolean, reason?: string) =>
+        client.post(`/api/agent/reviews/applications/${applicationId}`, { approved, reason }),
     },
   };
 }
@@ -109,3 +124,4 @@ export const productsApi = defaultModules.products;
 export const applicationsApi = defaultModules.applications;
 export const notificationsApi = defaultModules.notifications;
 export const ticketsApi = defaultModules.tickets;
+export const agentReviewApi = defaultModules.agentReview;

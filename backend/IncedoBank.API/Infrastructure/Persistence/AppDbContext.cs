@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PolicyChunk> PolicyChunks => Set<PolicyChunk>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<NbaActionLog> NbaActionLogs => Set<NbaActionLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -136,6 +137,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(x => x.Id);
             e.Property(x => x.OldValues).HasColumnType("jsonb");
             e.Property(x => x.NewValues).HasColumnType("jsonb");
+        });
+
+        // ---- NbaActionLog ----
+        modelBuilder.Entity<NbaActionLog>(e =>
+        {
+            e.ToTable("nba_action_logs");
+            e.HasKey(x => x.Id);
+            e.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId);
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId);
+            e.Property(x => x.ActionData).HasColumnType("jsonb");
         });
 
         // Map all EF Core properties, keys, and indexes to PostgreSQL snake_case column names
