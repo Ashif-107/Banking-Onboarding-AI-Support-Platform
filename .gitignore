@@ -43,7 +43,7 @@ docker-compose.override.yml
 *.log
 logs/
 
-
+AWS_ECS_EC2_DEPLOYMENT.md
 # Build artifacts
 dist/
 build/
